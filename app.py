@@ -30,6 +30,9 @@ from flask import Flask, flash, redirect, render_template, request, send_file, s
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
+from tool_version import APP_VERSION, RELEASE_DATE, VERSION_FIELDS, release_history
+from services.export_versioning import stamp_office_entries, stamp_office_bytes
+
 from assessment_readiness import build_assessment_readiness
 from assessment_portability import (
     MAX_PACKAGE_BYTES,
@@ -155,6 +158,18 @@ def _safe_internal_referrer_path(value: Any, host_url: str) -> str:
 
 
 app = Flask(__name__)
+@app.context_processor
+def inject_release_info():
+    return {"app_version": APP_VERSION, "app_release_date": RELEASE_DATE}
+
+
+@app.get("/whats-new")
+def whats_new():
+    return render_template("whats_new.html", **build_workspace_context(
+        "setup", releases=release_history(), workspace_connection_page=True,
+    ))
+
+
 app.config["SECRET_KEY"] = (
     os.environ.get("MIGRATION_ASSESSMENT_SECRET_KEY")
     or os.environ.get("VMW2OCI_SECRET_KEY")
@@ -278,6 +293,8 @@ OCI_PRICE_MAPPING_PATH = Path("OCI-PriceMapping")
 OCVS_TERM_DISCOUNTS_PATH = Path("config/ocvs_term_discounts.json")
 APP_STATE_DIR = Path("downloads/app_state")
 SAVED_ASSESSMENT_SCHEMA_VERSION = 1
+# Oracle OCVS: one unified management cluster plus up to 14 workload clusters.
+OCVS_MAX_CLUSTERS_PER_SDDC = 15
 IMPORTED_INVENTORY_FORMAT = "vmware_to_oci_normalized_inventory"
 
 
@@ -614,6 +631,9 @@ def build_export_filename(
 
 def _default_app_state() -> dict[str, Any]:
     return {
+        "tool_version": "",
+        "created_with_tool_version": APP_VERSION,
+        "last_calculated_tool_version": "",
         "selected_vm_names": [],
         "sizing_scope_mode": "consolidated",
         "selected_source_clusters": [],
@@ -1003,6 +1023,11 @@ def normalize_app_state(value: Any) -> dict[str, Any]:
     loaded = value if isinstance(value, dict) else {}
     default = _default_app_state()
     default.update(loaded)
+    for key in VERSION_FIELDS:
+        value = loaded.get(key, "")
+        default[key] = value if isinstance(value, str) and re.fullmatch(r"\d+\.\d+\.\d+", value) else ""
+    if not loaded:
+        default["created_with_tool_version"] = APP_VERSION
     if not isinstance(default.get("selected_vm_names"), list):
         default["selected_vm_names"] = []
     default["sizing_scope_mode"] = normalize_sizing_scope_mode(default.get("sizing_scope_mode"))
@@ -1136,6 +1161,7 @@ def load_app_state() -> dict[str, Any]:
 
 
 def save_app_state(state: dict[str, Any]) -> None:
+    state["tool_version"] = APP_VERSION
     _write_json_atomically(_state_file_path(), state)
 
 
@@ -1264,8 +1290,12 @@ def build_saved_assessment_snapshot(name: Any, notes: Any, assessment_id: str = 
     else:
         clean_id = _new_assessment_id(assessment_name)
 
+    app_state = load_app_state()
     return {
         "schema_version": SAVED_ASSESSMENT_SCHEMA_VERSION,
+        "tool_version": APP_VERSION,
+        "created_with_tool_version": app_state.get("created_with_tool_version", ""),
+        "last_calculated_tool_version": app_state.get("last_calculated_tool_version", ""),
         "id": clean_id,
         "name": assessment_name,
         "notes": assessment_notes,
@@ -1280,7 +1310,7 @@ def build_saved_assessment_snapshot(name: Any, notes: Any, assessment_id: str = 
         "rvtools_import_summary": (
             session.get("rvtools_import_summary") if isinstance(session.get("rvtools_import_summary"), dict) else {}
         ),
-        "app_state": load_app_state(),
+        "app_state": {**app_state, "tool_version": APP_VERSION},
         "step4_snapshot": load_step4_snapshot(),
         "last_export_file": str(session.get("last_export_file", "") or ""),
     }
@@ -1553,6 +1583,7 @@ def build_current_portable_assessment(
         source={
             "assessment_id": active_id,
             "application_schema_version": SAVED_ASSESSMENT_SCHEMA_VERSION,
+            "tool_version": APP_VERSION,
         },
     )
     filename = build_export_filename(
@@ -1727,6 +1758,7 @@ def import_portable_assessment(package: Any) -> dict[str, Any]:
         inventory_path = str(inventory_file).replace("\\", "/") if rows else ""
         snapshot = {
             "schema_version": SAVED_ASSESSMENT_SCHEMA_VERSION,
+            **{key: assessment.get(key, "") for key in VERSION_FIELDS},
             "id": assessment_id,
             "name": imported_name,
             "notes": normalize_assessment_notes(assessment.get("notes")),
@@ -5150,6 +5182,7 @@ def build_workspace_context(
             "workspace_assessment_name": assessment_name or "Untitled assessment",
             "workspace_customer_name": customer_name or "Customer not set",
             "workspace_is_saved": bool(active_assessment_id),
+            "workspace_calculation_version": app_state.get("last_calculated_tool_version", ""),
             "workspace_previous_url": previous_url,
             "workspace_continue_url": continue_url,
             "workspace_continue_presentation": continue_presentation,
@@ -5451,6 +5484,8 @@ def build_ocvs_sdd_source_snapshot(
     return {
         "assessment_id": assessment_id,
         "source_step4_updated_at": step4_last_updated_at,
+        **({"last_calculated_tool_version": str(analysis["last_calculated_tool_version"])}
+           if analysis.get("last_calculated_tool_version") else {}),
         "document": {
             "customer_name": customer_name or "Not provided",
             "assessment_name": assessment_name or "OCVS assessment",
@@ -5514,7 +5549,7 @@ def normalize_ocvs_target_clusters(
     rows = value if isinstance(value, list) else []
     normalized: list[dict[str, Any]] = []
     seen_names: set[str] = set()
-    for index, raw in enumerate(rows[:6]):
+    for index, raw in enumerate(rows[:OCVS_MAX_CLUSTERS_PER_SDDC]):
         if not isinstance(raw, dict):
             continue
         name = re.sub(r"\s+", " ", str(raw.get("name") or f"OCVS Cluster {index + 1}")).strip()[:80]
@@ -5548,7 +5583,7 @@ def parse_ocvs_target_cluster_form(
     prefix: str,
     available_source_clusters: list[str],
 ) -> tuple[str, list[dict[str, Any]], list[str]]:
-    """Parse an optional six-cluster OCVS topology editor."""
+    """Parse an optional OCVS topology editor for one SDDC."""
     errors: list[str] = []
     topology = normalize_ocvs_topology(form.get(f"{prefix}_topology", "single"))
     if topology == "single":
@@ -5560,7 +5595,7 @@ def parse_ocvs_target_cluster_form(
     }
     rows: list[dict[str, Any]] = []
     assigned: set[str] = set()
-    for index in range(6):
+    for index in range(OCVS_MAX_CLUSTERS_PER_SDDC):
         if str(form.get(f"{prefix}_target_enabled_{index}", "")).strip() != "1":
             continue
         name = re.sub(r"\s+", " ", str(form.get(f"{prefix}_target_name_{index}", "")).strip())[:80]
@@ -5588,8 +5623,13 @@ def parse_ocvs_target_cluster_form(
                 "is_management": not rows,
             }
         )
-    if str(form.get(f"{prefix}_target_enabled_6", "")).strip() == "1":
-        errors.append("An OCVS SDDC supports at most six target clusters in this workflow.")
+    if any(
+        re.fullmatch(rf"{re.escape(prefix)}_target_enabled_(\d+)", key)
+        and int(key.rsplit("_", 1)[1]) >= OCVS_MAX_CLUSTERS_PER_SDDC
+        and str(form.get(key, "")).strip() == "1"
+        for key in form
+    ):
+        errors.append(f"An OCVS SDDC supports at most {OCVS_MAX_CLUSTERS_PER_SDDC} target clusters (1 management and 14 workload).")
     if not rows:
         errors.append("Enable at least one target OCVS cluster for multi-cluster sizing.")
     missing = sorted(available - assigned)
@@ -7188,6 +7228,7 @@ def build_current_price_page_context() -> tuple[dict[str, Any] | None, str]:
         "vmware_license_price_per_core_yearly": vmware_license_price_per_core_yearly,
         "hybrid_ocvs_assumptions": hybrid_ocvs_assumptions,
         "step4_last_updated_at": step4_last_updated_at,
+        "last_calculated_tool_version": app_state.get("last_calculated_tool_version", ""),
         "step4_last_updated_display": _format_display_timestamp(step4_last_updated_at),
         "migration_waves": migration_waves,
         "last_export_file": session.get("last_export_file", ""),
@@ -8730,6 +8771,96 @@ def _compact_ocvs_pricing_detail_rows(xml_text: str, row_count: int) -> str:
     return re.sub(r"<p:sp\b.*?</p:sp>", shift_or_resize, xml_text, flags=re.DOTALL)
 
 
+def _presentation_cluster_row_replacements(source_cluster_rows, target_cluster_rows):
+    """Populate one six-row page without discarding the remaining clusters."""
+    replacements = {}
+    for index in range(6):
+        display = index + 1
+        source = source_cluster_rows[index] if index < len(source_cluster_rows) else {}
+        replacements.update(
+            {
+                f"editable-source-cluster-name-row-{display}": str(source.get("name") or ""),
+                f"editable-source-cluster-vms-row-{display}": _presentation_number(source.get("selected_vm_count", 0)) if source else "",
+                f"editable-source-cluster-vcpus-row-{display}": _presentation_number(source.get("vcpus", 0)) if source else "",
+                f"editable-source-cluster-vram-row-{display}": _presentation_number(source.get("memory_gb", 0)) if source else "",
+                f"editable-source-cluster-storage-row-{display}": _presentation_tb_number(source.get("storage_gb", 0)) if source else "",
+            }
+        )
+        cluster = target_cluster_rows[index] if index < len(target_cluster_rows) else {}
+        selected_cluster = cluster.get("selected") if isinstance(cluster.get("selected"), dict) else {}
+        cluster_totals = cluster.get("totals") if isinstance(cluster.get("totals"), dict) else {}
+        replacements.update(
+            {
+                f"editable-ocvs-cluster-name-row-{display}": str(cluster.get("name") or ""),
+                f"editable-ocvs-cluster-workload-row-{display}": f"{_presentation_number(cluster.get('vm_count', 0))} VMs" if cluster else "",
+                f"editable-ocvs-cluster-hosts-row-{display}": _presentation_number(selected_cluster.get("host_count", 0)) if cluster else "",
+                f"editable-ocvs-cluster-shape-row-{display}": str(selected_cluster.get("shape") or ""),
+                f"editable-ocvs-cluster-storage-row-{display}": f"{_presentation_tb_number(cluster_totals.get('storage_gb', 0))} TB" if cluster else "",
+                f"editable-ocvs-cluster-architecture-row-{display}": str(cluster.get("storage_architecture") or _presentation_storage_type(selected_cluster.get("shape"))) if cluster else "",
+            }
+        )
+    return replacements
+
+
+def _presentation_paginate_cluster_slides(entries, source_rows, target_rows, multi_summary, currency):
+    """Keep six readable rows per slide and add continuation slides in deck order."""
+    page_settings = {}
+    slide_parts = [name for name in entries if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
+    for original_part in slide_parts:
+        raw = entries[original_part].decode("utf-8")
+        kind = ("source" if 'editable-source-cluster-name-row-1' in raw else
+                "target" if 'editable-ocvs-cluster-name-row-1' in raw else
+                "pricing" if 'editable-ocvs-pricing-detail-row-1-cluster' in raw else None)
+        rows = source_rows if kind == "source" else target_rows
+        if kind is None or len(rows) <= 6:
+            continue
+        pages = [rows[offset:offset + 6] for offset in range(0, len(rows), 6)]
+        after_part = original_part
+        for index, chunk in enumerate(pages):
+            part = original_part
+            if index:
+                number = max(int(re.search(r"slide(\d+)\.xml$", name).group(1))
+                             for name in entries if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)) + 1
+                part = f"ppt/slides/slide{number}.xml"
+                entries[part] = raw.encode("utf-8")
+                original_rels = f"ppt/slides/_rels/{Path(original_part).name}.rels"
+                rels = entries.get(original_rels, b"").decode("utf-8")
+                # Notes are owned by the original slide; layout and media can be shared.
+                rels = re.sub(r'<Relationship\b[^>]*Type="[^"]*/notesSlide"[^>]*/>', '', rels)
+                entries[f"ppt/slides/_rels/slide{number}.xml.rels"] = rels.encode("utf-8")
+                relationships = entries['ppt/_rels/presentation.xml.rels'].decode("utf-8")
+                after_id = next(re.search(r'\bId="([^"]+)"', rel).group(1)
+                                for rel in re.findall(r'<Relationship\b[^>]*/>', relationships)
+                                if re.search(r'Target="(?:[^\"]*/)?' + re.escape(Path(after_part).name) + r'"', rel))
+                rid = f"RclusterPage{number}"
+                while f'Id="{rid}"' in relationships:
+                    rid += "x"
+                relationships = relationships.replace('</Relationships>',
+                    f'<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{number}.xml"/></Relationships>')
+                entries['ppt/_rels/presentation.xml.rels'] = relationships.encode("utf-8")
+                presentation = entries['ppt/presentation.xml'].decode("utf-8")
+                slide_id = max(int(n) for n in re.findall(r'<p:sldId\b[^>]*\bid="(\d+)"', presentation)) + 1
+                new_id = f'<p:sldId id="{slide_id}" r:id="{rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>'
+                presentation = re.sub(r'(<p:sldId\b[^>]*\br:id="' + re.escape(after_id) + r'"[^>]*/>)',
+                                      lambda match: match.group(1) + new_id, presentation, count=1)
+                entries['ppt/presentation.xml'] = presentation.encode("utf-8")
+                types = entries['[Content_Types].xml'].decode("utf-8")
+                entries['[Content_Types].xml'] = types.replace('</Types>',
+                    f'<Override PartName="/ppt/slides/slide{number}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>').encode("utf-8")
+            if kind == "pricing":
+                overrides = _presentation_ocvs_pricing_detail_replacements({**(multi_summary or {}), "clusters": chunk}, currency)
+                overrides['editable-ocvs-pricing-detail-total-cluster'] = 'PAGE SUBTOTAL'
+            else:
+                overrides = _presentation_cluster_row_replacements(chunk if kind == "source" else [], chunk if kind == "target" else [])
+            # The existing editable slide title remains intact, with a page indicator.
+            entries[part] = re.sub(r'(<a:t[^>]*>)([^<]*(?:Current Environment|Infrastructure Sizing Summary|OCVS Pricing Detail by Target Cluster)[^<]*)(</a:t>)',
+                lambda match: f'{match.group(1)}{match.group(2)} ({index + 1}/{len(pages)}){match.group(3)}', raw, count=1).encode("utf-8")
+            page_settings[part] = (overrides, len(chunk) if kind == "source" else len(source_rows),
+                                  len(chunk) if kind != "source" else len(target_rows))
+            after_part = part
+    return page_settings
+
+
 def build_customer_presentation_pptx(
     *, template_path: Path, output_path: Path, customer_name: str, business_scenario: dict[str, Any],
     analysis: dict[str, Any], ocvs_price: dict[str, Any], generated_at: str,
@@ -8799,7 +8930,6 @@ def build_customer_presentation_pptx(
                 "storage_gb": workload.get("total_storage_gb", 0),
             }
         ]
-    source_cluster_rows = source_cluster_rows[:6]
     multi_summary = analysis.get("hybrid_ocvs_multi_cluster") if is_hybrid else analysis.get("ocvs_multi_cluster")
     use_multi_cluster_summary_slide = (
         isinstance(multi_summary, dict)
@@ -8817,7 +8947,6 @@ def build_customer_presentation_pptx(
                 "storage_architecture": storage_type,
             }
         ]
-    target_cluster_rows = target_cluster_rows[:6]
     architecture_sddcs = int(multi_summary.get("sddc_count", 1) or 0) if isinstance(multi_summary, dict) else (1 if selected_summary else 0)
     architecture_clusters = int(multi_summary.get("cluster_count", 1) or 0) if isinstance(multi_summary, dict) else 1
     architecture_hosts = int(multi_summary.get("total_hosts", selected_summary.get("host_count", 0)) or 0) if isinstance(multi_summary, dict) else int(selected_summary.get("host_count", 0) or 0)
@@ -8885,31 +9014,7 @@ def build_customer_presentation_pptx(
         "editable-native-total-vpus": _presentation_number(native_totals["vpus"] or native_summary.get("total_vpus")),
         "editable-native-total-storage": _presentation_tb_number(native_totals["storage_gb"] or native_summary.get("total_provisioned_gb")),
     }
-    for index in range(6):
-        display = index + 1
-        source = source_cluster_rows[index] if index < len(source_cluster_rows) else {}
-        replacements.update(
-            {
-                f"editable-source-cluster-name-row-{display}": str(source.get("name") or ""),
-                f"editable-source-cluster-vms-row-{display}": _presentation_number(source.get("selected_vm_count", 0)) if source else "",
-                f"editable-source-cluster-vcpus-row-{display}": _presentation_number(source.get("vcpus", 0)) if source else "",
-                f"editable-source-cluster-vram-row-{display}": _presentation_number(source.get("memory_gb", 0)) if source else "",
-                f"editable-source-cluster-storage-row-{display}": _presentation_tb_number(source.get("storage_gb", 0)) if source else "",
-            }
-        )
-        cluster = target_cluster_rows[index] if index < len(target_cluster_rows) else {}
-        selected_cluster = cluster.get("selected") if isinstance(cluster.get("selected"), dict) else {}
-        cluster_totals = cluster.get("totals") if isinstance(cluster.get("totals"), dict) else {}
-        replacements.update(
-            {
-                f"editable-ocvs-cluster-name-row-{display}": str(cluster.get("name") or ""),
-                f"editable-ocvs-cluster-workload-row-{display}": f"{_presentation_number(cluster.get('vm_count', 0))} VMs" if cluster else "",
-                f"editable-ocvs-cluster-hosts-row-{display}": _presentation_number(selected_cluster.get("host_count", 0)) if cluster else "",
-                f"editable-ocvs-cluster-shape-row-{display}": str(selected_cluster.get("shape") or ""),
-                f"editable-ocvs-cluster-storage-row-{display}": f"{_presentation_tb_number(cluster_totals.get('storage_gb', 0))} TB" if cluster else "",
-                f"editable-ocvs-cluster-architecture-row-{display}": str(cluster.get("storage_architecture") or _presentation_storage_type(selected_cluster.get("shape"))) if cluster else "",
-            }
-        )
+    replacements.update(_presentation_cluster_row_replacements(source_cluster_rows, target_cluster_rows))
     if is_compute_template:
         replacements.update(
             _presentation_native_assumptions_replacements(
@@ -9060,6 +9165,10 @@ def build_customer_presentation_pptx(
                 namespace="hybrid-ocvs-multi-cluster-pricing-detail",
             )
 
+        cluster_pages = _presentation_paginate_cluster_slides(
+            archive_entries, source_cluster_rows, target_cluster_rows, multi_summary, pricing_currency
+        )
+
         for filename, original_data in list(archive_entries.items()):
             data = original_data
             if filename.endswith(".xml") or filename.endswith(".rels"):
@@ -9070,7 +9179,10 @@ def build_customer_presentation_pptx(
                     text = text.replace("Total Environment", "Selected Cluster Scope")
                 elif not source_cluster_mode:
                     text = text.replace("Total Environment", "Consolidated Selected Workloads")
-                text = _replace_presentation_named_text(text, replacements)
+                page_overrides, source_page_count, target_page_count = cluster_pages.get(
+                    filename, ({}, len(source_cluster_rows), len(target_cluster_rows))
+                )
+                text = _replace_presentation_named_text(text, {**replacements, **page_overrides})
                 if (
                     not is_hybrid
                     and template_path.name == "OCI Compute Migration.pptx"
@@ -9088,15 +9200,16 @@ def build_customer_presentation_pptx(
                 }:
                     text = _compact_cluster_aware_rows(
                         text,
-                        source_cluster_count=len(source_cluster_rows),
-                        target_cluster_count=len(target_cluster_rows),
+                        source_cluster_count=source_page_count,
+                        target_cluster_count=target_page_count,
                     )
                 if "OCVS Pricing Detail by Target Cluster" in text:
                     text = _compact_ocvs_pricing_detail_rows(
-                        text, len(target_cluster_rows)
+                        text, target_page_count
                     )
                 data = text.encode("utf-8")
             archive_entries[filename] = data
+        stamp_office_entries(archive_entries, "pptx", analysis.get("last_calculated_tool_version", ""))
         for filename, data in archive_entries.items():
             target.writestr(archive_infos.get(filename, filename), data)
 
@@ -9327,7 +9440,14 @@ def _build_xlsx_workbook_bytes(
     sheets: list[dict[str, Any]],
     *,
     currency_fmt_code: str,
+    calculation_version: str = "",
 ) -> bytes:
+    sheets = [*sheets, {
+        "name": "Tool Version",
+        "rows": [["Tool version", f"v{APP_VERSION}"], ["Release date", RELEASE_DATE],
+                 ["Calculation tool version", calculation_version or "Not recorded"]],
+        "column_widths": [28, 38],
+    }]
     workbook_sheet_xml = []
     workbook_rels_xml = []
     content_type_overrides = []
@@ -9400,7 +9520,7 @@ def _build_xlsx_workbook_bytes(
                 freeze_row=sheet.get("freeze_row"),
             )
             zf.writestr(f"xl/worksheets/sheet{idx}.xml", sheet_xml)
-    return buffer.getvalue()
+    return stamp_office_bytes(buffer.getvalue(), "xlsx", calculation_version)
 
 
 def _workbook_readiness_metadata(
@@ -10139,6 +10259,8 @@ def build_migration_price_workbook_xlsx(
         row_styles,
         cell_styles,
         [
+            ["Tool version", f"v{APP_VERSION}", ""],
+            ["Calculation tool version", analysis.get("last_calculated_tool_version") or "Not recorded", ""],
             ["Customer", customer_name or "Not provided", ""],
             ["Currency", pricing_currency or "USD", ""],
             ["Selected VM Count", total_vm_count, ""],
@@ -10951,6 +11073,7 @@ def build_migration_price_workbook_xlsx(
     return _build_xlsx_workbook_bytes(
         sheets,
         currency_fmt_code=_xlsx_currency_format_code(pricing_currency),
+        calculation_version=str(analysis.get("last_calculated_tool_version") or ""),
     )
 
 
@@ -12864,6 +12987,7 @@ def step4() -> str:
         app_state["step4_hybrid_ocvs_target_clusters"] = hybrid_ocvs_target_clusters
         step4_last_updated_at = datetime.now().isoformat(timespec="seconds")
         app_state["step4_last_updated_at"] = step4_last_updated_at
+        app_state["last_calculated_tool_version"] = APP_VERSION
         staged_step4_snapshot: dict[str, Any] | None = None
         if action == "save":
             all_vm_settings: dict[str, dict[str, Any]] = {}
@@ -12915,6 +13039,8 @@ def step4() -> str:
                     "hybrid_placement": normalize_hybrid_placement(updated_hybrid_placements.get(vm_name), ""),
                 }
             staged_step4_snapshot = {
+                "tool_version": APP_VERSION,
+                "last_calculated_tool_version": APP_VERSION,
                 "saved_at": step4_last_updated_at,
                 "source_vinfo_csv": source_vinfo_csv,
                 "ocvs_profile": ocvs_profile_choice,
@@ -13106,6 +13232,7 @@ def step4() -> str:
         ocvs_multi_cluster,
     )
     analysis["migration_plan_records"] = migration_plan_records
+    analysis["last_calculated_tool_version"] = str(app_state.get("last_calculated_tool_version") or "")
 
     if request.method == "GET":
         has_unsaved_scenario_changes = bool(
@@ -13144,6 +13271,8 @@ def step4() -> str:
             filename = build_export_filename(customer_name, "migration_plan", "json")
             payload = {
                 "schema": "vmware-to-oci-migration-plan/v1",
+                "tool_version": APP_VERSION,
+                "last_calculated_tool_version": app_state.get("last_calculated_tool_version", ""),
                 "generated_at": generated_at,
                 "customer_name": customer_name,
                 "records": migration_plan_records,
@@ -13157,9 +13286,10 @@ def step4() -> str:
             fieldnames = list(migration_plan_records[0]) if migration_plan_records else [
                 "vm_name", "source_cluster", "target_platform", "target_cluster", "suggested_wave", "validation_status", "cutover_status"
             ]
+            fieldnames += ["tool_version"]
             writer = csv.DictWriter(buffer, fieldnames=fieldnames)
             writer.writeheader()
-            writer.writerows(migration_plan_records)
+            writer.writerows({**record, "tool_version": APP_VERSION} for record in migration_plan_records)
             content = buffer.getvalue().encode("utf-8-sig")
             mimetype = "text/csv"
         export_path = EXPORTS_DIR / filename
@@ -13348,6 +13478,7 @@ def step4() -> str:
             format_storage_gb_and_tb=format_storage_gb_and_tb,
             hybrid_ocvs_price=hybrid_ocvs_price,
             ocvs_profiles=OCVS_HOST_PROFILES,
+            ocvs_max_target_clusters=OCVS_MAX_CLUSTERS_PER_SDDC,
             ocvs_profile_choice=ocvs_profile_choice,
             ocvs_commitment_options=[
                 {"value": value, "label": OCVS_COMMITMENT_LABELS[value]}
@@ -13605,8 +13736,6 @@ def _generate_ocvs_sdd_document(
     final: bool,
 ) -> tuple[bytes, dict[str, Any], str]:
     """Generate a private temporary DOCX and return bytes, audit report and filename."""
-    from scripts.generate_ocvs_sdd import generate as generate_ocvs_sdd
-
     workflow = normalize_review_workflow(config.get("review_workflow"))
     version = workflow.get("final_version") if final else workflow.get("current_revision")
     payload = build_sdd_payload(snapshot, config, final=final, document_version=version)
@@ -13615,6 +13744,17 @@ def _generate_ocvs_sdd_document(
         f"{customer}_OCVS_Solution_Definition_v{version or '0.1'}.docx"
         if final else build_export_filename(customer, f"OCVS_SDD_Draft_v{version or '0.1'}", "docx")
     )
+    remote_job_id = load_app_state().get("sdd_builder_latest_job")
+    if remote_job_id:
+        from services.ocvs_sdd_review import review_content_hash
+        remote_store = app.extensions["sdd_generation"]
+        remote_job = remote_store.read(remote_job_id)
+        if remote_job.get("content_hash") != review_content_hash(snapshot, config):
+            raise ValueError("Generate and review a new SDD for the current assessment before finalizing.")
+        remote_bytes = remote_store.artifact(remote_job)
+        return remote_bytes, {"provider": "SDD Builder TE", "generated_document_checksum": remote_job["document_sha256"]}, filename
+    from scripts.generate_ocvs_sdd import generate as generate_ocvs_sdd
+
     with tempfile.TemporaryDirectory(prefix="ocvs-sdd-private-") as temp_dir:
         temp_root = Path(temp_dir)
         input_path = temp_root / "input.json"
@@ -14081,6 +14221,8 @@ def step4_sdd() -> Any:
         flash("Draft SDD generation is available only for Move to OCVS.", "error")
         return redirect(step4_tab_redirect("price")), 303
     action = str(request.form.get("action") or "").strip()
+    if action == "generate_sdd":
+        return redirect(url_for("sdd_generation.preview")), 303
     app_state = load_app_state()
     config = normalize_sdd_configuration(app_state.get("sdd_configuration"))
 
@@ -14175,7 +14317,7 @@ def step4_sdd() -> Any:
         else:
             flash(status["blocking_errors"][0], "error")
         return redirect(step4_tab_redirect("price")), 303
-    if action != "generate_sdd" or not status["ready"]:
+    if action != "generate_local_sdd" or not status["ready"]:
         flash((status["blocking_errors"] or ["The Draft SDD is not ready to generate."])[0], "error")
         return redirect(step4_tab_redirect("price")), 303
 
@@ -14277,9 +14419,22 @@ def step5() -> str:
     return redirect(step4_tab_redirect("price"))
 
 
+from services.sdd_builder import register_sdd_builder, OAuthSafeRequestHandler
+
+register_sdd_builder(app, build_workspace_context, lambda: APP_STATE_DIR / "sdd_builder_client.json")
+from services.sdd_builder_generation import register_remote_generation
+register_remote_generation(
+    app, build_workspace_context, load_app_state, save_app_state,
+    _current_ocvs_sdd_snapshot, selected_business_scenario,
+    lambda: _ocvs_sdd_artifact_root() / "builder",
+)
+
+
+
 if __name__ == "__main__":
     app.run(
         host=_first_env("MIGRATION_ASSESSMENT_HOST", "VMW2OCI_HOST") or "127.0.0.1",
         port=_env_int("MIGRATION_ASSESSMENT_PORT", "VMW2OCI_PORT", default=5000, min_value=1, max_value=65535),
         debug=_env_bool("MIGRATION_ASSESSMENT_DEBUG", "VMW2OCI_DEBUG", default=False),
+        request_handler=OAuthSafeRequestHandler.build(),
     )

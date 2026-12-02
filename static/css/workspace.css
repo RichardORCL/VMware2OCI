@@ -882,3 +882,12 @@ button.workspace-action {
     text-align: left;
   }
 }
+
+/* Release identity is independent from pricing and document revision dates. */
+.workspace-version { border: 1px solid var(--workspace-line); border-radius: 12px; padding: 2px 8px; font-size: 12px; color: var(--workspace-primary); white-space: nowrap; }
+.workspace-release-footer { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 24px 0 80px; font-size: 12px; color: var(--workspace-muted); }
+.workspace-release-footer a { color: var(--workspace-primary); }
+.release-history { max-width: 900px; }
+.release-history__entry { background: white; border: 1px solid var(--workspace-line); border-radius: 10px; padding: 20px; margin: 20px 0; }
+.release-history__entry small { font-size: 14px; font-weight: normal; }
+.release-history__entry li { margin: 10px 0; line-height: 1.5; }

@@ -119,6 +119,32 @@ class OCVSSDDAdapterIntegrationTests(unittest.TestCase):
         self.assertFalse(result["ready"])
         self.assertTrue(any("requires at least 3 hosts" in item for item in result["blocking_errors"]))
 
+    def test_storage_rounding_at_tolerance_boundary_is_not_blocking(self):
+        source, config = source_and_config()
+        source['scope']['selected_storage_tb'] = 42.5
+        for cluster in source['scope']['source_clusters']:
+            cluster['storage_tb'] = 0.0
+        source['scope']['source_clusters'][0]['storage_tb'] = 42.4
+        config['source_snapshot_hash'] = snapshot_hash(source)
+        self.assertGreater(abs(42.5 - 42.4), 0.1)
+        self.assertTrue(readiness(source, config, scenario_id='ocvs')['ready'])
+
+    def test_real_storage_mismatch_still_blocks_generation(self):
+        source, config = source_and_config()
+        source['scope']['selected_storage_tb'] += 0.2
+        config['source_snapshot_hash'] = snapshot_hash(source)
+        result = readiness(source, config, scenario_id='ocvs')
+        self.assertTrue(any('does not reconcile' in message for message in result['blocking_errors']))
+
+    def test_large_integer_totals_still_require_exact_match(self):
+        source, config = source_and_config()
+        for cluster in source['scope']['source_clusters']:
+            cluster['vcpu'] = 1_000_000_000
+        source['scope']['selected_vcpu'] = sum(cluster['vcpu'] for cluster in source['scope']['source_clusters']) + 1
+        config['source_snapshot_hash'] = snapshot_hash(source)
+        result = readiness(source, config, scenario_id='ocvs')
+        self.assertTrue(any('does not reconcile' in message for message in result['blocking_errors']))
+
     def test_missing_pricing_is_a_warning_not_a_blocker(self):
         source, config = source_and_config()
         source["commercial"]["pricing_available"] = False
@@ -128,6 +154,19 @@ class OCVSSDDAdapterIntegrationTests(unittest.TestCase):
         result = readiness(source, config, scenario_id="ocvs")
         self.assertTrue(result["ready"])
         self.assertTrue(any("Pricing is unavailable" in item for item in result["warnings"]))
+
+    def test_missing_runtime_is_not_reported_as_invalid_document_data(self):
+        source, config = source_and_config()
+        result = readiness(source, config, scenario_id="ocvs", generator_errors=["The document generation runtime is unavailable."])
+        self.assertFalse(result["ready"])
+        self.assertTrue(any(".venv" in message for message in result["blocking_errors"]))
+        self.assertFalse(any("data did not pass" in message for message in result["blocking_errors"]))
+
+    def test_document_validation_exposes_the_field_to_correct(self):
+        source, config = source_and_config()
+        result = readiness(source, config, scenario_id="ocvs", generator_errors=["Missing mandatory field: document.project_name"])
+        self.assertFalse(result["ready"])
+        self.assertTrue(any("document.project_name" in message for message in result["blocking_errors"]))
 
     def test_non_ocvs_scenario_is_blocked(self):
         source, config = source_and_config()
@@ -141,7 +180,8 @@ class OCVSSDDUIIntegrationTests(unittest.TestCase):
         template = (ROOT / "templates" / "_export_center.html").read_text(encoding="utf-8")
         self.assertIn("export_scenario_id == 'ocvs'", template)
         self.assertIn("Solution Definition Document", template)
-        self.assertIn("Generate Draft SDD", template)
+        self.assertIn("Generate with SDD Builder TE", template)
+        self.assertIn("sdd_generation.preview", template)
 
 
 if __name__ == "__main__":

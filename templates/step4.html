@@ -795,11 +795,14 @@
     .ocvs-topology { margin: .75rem 0; padding: .75rem; border: 1px solid var(--scenario-line); border-radius: var(--radius); background: #fff; }
     .topology-mode-options { display:flex; gap:.75rem; flex-wrap:wrap; margin:.55rem 0; }
     .topology-mode-options label { display:flex; align-items:center; gap:.35rem; padding:.45rem .6rem; border:1px solid var(--line); border-radius:var(--radius-sm); font-weight:700; }
-    .target-cluster-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.55rem; }
+    .target-cluster-editor { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 300px),1fr)); gap:.75rem; }
+    @media (min-width: 1500px) { .target-cluster-editor { grid-template-columns:repeat(3,minmax(0,1fr)); } }
     .target-cluster-editor[hidden] { display:none !important; }
+    .target-source-hint { grid-column:1 / -1; margin:0; color:var(--muted); font-size:.875rem; }
     .target-cluster-card { min-width:0; display:grid; gap:.45rem; border:1px solid var(--line); border-radius:var(--radius-sm); padding:.55rem; }
     .target-cluster-card legend { color:var(--scenario-strong); font-weight:800; }
-    .target-cluster-card select[multiple] { min-height:6rem; }
+    .target-cluster-card select[multiple] { min-height:8rem; width:100%; }
+    .target-cluster-card legend { overflow-wrap:anywhere; max-width:100%; }
     .multi-cluster-results { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:.45rem; margin-top:.65rem; }
     .multi-cluster-results article { display:grid; gap:.18rem; padding:.55rem; border:1px solid var(--scenario-line); border-radius:var(--radius-sm); background:var(--scenario-soft); }
     .multi-cluster-results article span { color:var(--muted); font-size:var(--font-sm); }
@@ -2205,6 +2208,7 @@
     })();
   </script>
   {% if active_scenario != 'price' %}
+    <script src="{{ url_for('static', filename='js/cluster-source-picker.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/scenario-editor.js') }}" defer></script>
   {% endif %}
 {% endblock %}

@@ -17,6 +17,7 @@
     The Excel workbook remains available while readiness is incomplete. The status badge shows whether the workbook is still draft or customer-ready.
   </p>
   {% if export_scenario_id == 'ocvs' and sdd_configuration and sdd_readiness %}
+  {% include "_sdd_builder_connection.html" %}
     <section class="sdd-export-panel" aria-labelledby="sdd-export-title">
       <header class="sdd-export-panel__header">
         <div>
@@ -30,7 +31,7 @@
         <span><strong>Selected workload</strong> {{ sdd_source_summary.selected_vm_count }} VMs</span>
         <span><strong>Target clusters</strong> {{ sdd_source_summary.target_cluster_count }}</span>
         <span><strong>Saved sizing</strong> {{ sdd_source_summary.saved_at or 'Not saved' }}</span>
-        <span><strong>Status</strong> {{ 'Ready' if sdd_readiness.ready else 'Needs information' }}</span>
+        <span><strong>Review readiness</strong> {{ 'Ready' if sdd_readiness.ready else 'Needs information' }}</span>
         <span><strong>Configuration</strong> {{ 'Stale' if sdd_readiness.configuration_is_stale else 'Current' }}</span>
         <span><strong>Completion</strong> {{ sdd_readiness.completion_percentage or 0 }}%</span>
         <span><strong>Blocking issues</strong> {{ sdd_readiness.blocking_errors|length }}</span>
@@ -44,7 +45,7 @@
       {% if sdd_governance and sdd_governance.unpublished_changes %}<div class="sdd-export-panel__validation sdd-export-panel__validation--error"><strong>Unpublished changes</strong><p>The assessment changed after finalization. Start a new governed SDD revision to publish these changes.</p></div>{% endif %}
       {% if sdd_readiness.blocking_errors %}
         <div class="sdd-export-panel__validation sdd-export-panel__validation--error">
-          <strong>Complete before generation</strong>
+          <strong>Details to confirm for technical review</strong>
           <ul>{% for item in sdd_readiness.blocking_errors %}<li>{{ item }}</li>{% endfor %}</ul>
         </div>
       {% endif %}
@@ -59,13 +60,11 @@
         <form method="post" action="{{ url_for('step4_sdd') }}">
           <button type="submit" name="action" value="validate_sdd" class="results-button results-button--secondary">Validate Draft SDD</button>
         </form>
-        <form method="post" action="{{ url_for('step4_sdd') }}">
-          <button type="submit" name="action" value="generate_sdd" class="results-button" {% if not sdd_readiness.ready %}disabled aria-disabled="true"{% endif %}>Generate Draft SDD</button>
-        </form>
+        <a href="{{ url_for('sdd_generation.preview') }}" class="results-button">Generate with SDD Builder TE</a>
         <a href="{{ url_for('step4_sdd_review') }}" class="results-button results-button--secondary">Open SDD Review</a>
         {% if sdd_governance and sdd_governance.versions %}<a href="{{ url_for('step4_sdd_delivery') }}" class="results-button results-button--secondary">Customer Delivery</a><a href="{{ url_for('step4_sdd_acceptance') }}" class="results-button results-button--secondary">Acceptance &amp; Handover</a><a href="{{ url_for('step4_sdd_final_download', file_format='docx') }}" class="results-button">Download Final DOCX</a><a href="{{ url_for('step4_sdd_final_download', file_format='pdf') }}" class="results-button">Download Final PDF</a><a href="{{ url_for('step4_sdd_delivery_package', artifact_id=sdd_governance.versions[0].artifact_id) }}" class="results-button">Delivery Package</a>{% endif %}
       </div>
-      <p class="results-export__note">Draft downloads retain the watermark. Customer-ready files are available only after review, approval, and finalization.</p>
+      <p class="results-export__note">Documents generated with SDD Builder TE require technical review. Customer-ready files are available after review, approval, and finalization.</p>
     </section>
   {% endif %}
   <div class="results-export__actions">

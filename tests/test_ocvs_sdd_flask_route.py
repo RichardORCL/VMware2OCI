@@ -60,8 +60,14 @@ class OCVSSDDFlaskRouteTests(unittest.TestCase):
 
     def test_route_is_blocked_for_non_ocvs_scenario(self):
         with patch.object(app_module, "selected_business_scenario", return_value={"id": "compute"}):
-            response = self.client.post("/step4/sdd", data={"action": "generate_sdd"})
+            response = self.client.post("/step4/sdd", data={"action": "generate_local_sdd"})
         self.assertEqual(response.status_code, 303)
+
+    def test_primary_generate_action_opens_sdd_builder_preview(self):
+        with patch.object(app_module, 'selected_business_scenario', return_value={'id': 'ocvs'}):
+            response = self.client.post('/step4/sdd', data={'action': 'generate_sdd'})
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response.headers['Location'].endswith('/step4/sdd/builder'))
 
     def test_valid_ocvs_route_downloads_docx_without_modifying_master(self):
         state = self.valid_app_state()
@@ -72,7 +78,7 @@ class OCVSSDDFlaskRouteTests(unittest.TestCase):
             patch.object(app_module, "load_app_state", return_value=state),
             patch.dict(sys.modules, {"scripts.generate_ocvs_sdd": fake_module}),
         ):
-            response = self.client.post("/step4/sdd", data={"action": "generate_sdd"})
+            response = self.client.post("/step4/sdd", data={"action": "generate_local_sdd"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.mimetype, DOCX_MIME)
         self.assertIn("ocvs_sdd_draft", response.headers.get("Content-Disposition", "").lower())
@@ -90,7 +96,7 @@ class OCVSSDDFlaskRouteTests(unittest.TestCase):
             patch.object(app_module, "load_app_state", return_value=state),
             patch.dict(sys.modules, {"scripts.generate_ocvs_sdd": fake_module}),
         ):
-            response = self.client.post("/step4/sdd", data={"action": "generate_sdd"})
+            response = self.client.post("/step4/sdd", data={"action": "generate_local_sdd"})
         self.assertEqual(response.status_code, 303)
         self.assertNotEqual(response.mimetype, DOCX_MIME)
 

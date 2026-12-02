@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import math
 import re
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
 from typing import Any
+
+from tool_version import APP_VERSION
 
 from services.ocvs_sdd_review import normalize_review_workflow
 from services.ocvs_sdd_delivery import normalize_delivery_governance
@@ -202,6 +205,7 @@ def normalize_sdd_configuration(value: Any) -> dict[str, Any]:
         "source_step4_updated_at": _clean_text(raw.get("source_step4_updated_at"), 64),
         "customer_document": {
             "customer_legal_name": _clean_text(customer.get("customer_legal_name"), 240),
+            "opportunity_id": _clean_text(customer.get("opportunity_id"), 128),
             "project_name": _clean_text(customer.get("project_name"), 240),
             "assessment_name": _clean_text(customer.get("assessment_name"), 240),
             "document_author": _clean_text(customer.get("document_author"), 160),
@@ -224,6 +228,7 @@ def normalize_sdd_configuration(value: Any) -> dict[str, Any]:
         "delivery_governance": delivery_governance,
         "acceptance_handover": acceptance_handover,
         "last_saved_at": _clean_text(raw.get("last_saved_at"), 64),
+        "sdd_builder_additional": str(raw.get("sdd_builder_additional") or ""),
     }
 
 
@@ -328,6 +333,8 @@ def build_sdd_payload(
             "assessment_name": document.get("assessment_name") or _clean_text(source_document.get("assessment_name")) or "OCVS assessment",
             "assessment_date": _clean_text(source_document.get("assessment_date")) or date.today().isoformat(),
             "rvtools_file_name": Path(_clean_text(source_document.get("rvtools_file_name")) or "inventory.xlsx").name,
+            "tool_version": APP_VERSION,
+            "calculation_tool_version": _clean_text(snapshot.get("last_calculated_tool_version")) or "",
             "generation_date": date.today().isoformat(), "document_version": version,
             "version_comment": document["version_comment"], "document_author": document["document_author"],
             "document_author_email": document["document_author_email"],
@@ -460,7 +467,14 @@ def readiness(snapshot: dict[str, Any] | None, configuration: dict[str, Any], *,
         source_clusters = scope.get("source_clusters") if isinstance(scope.get("source_clusters"), list) else []
         if source_clusters:
             for scope_key, cluster_key, tolerance in (("selected_vm_count", "vm_count", 0.0), ("powered_on_vm_count", "powered_on", 0.0), ("powered_off_vm_count", "powered_off", 0.0), ("selected_vcpu", "vcpu", 0.0), ("selected_ram_gb", "ram_gb", 0.1), ("selected_storage_tb", "storage_tb", 0.1)):
-                if abs(float(scope.get(scope_key) or 0) - sum(float(row.get(cluster_key) or 0) for row in source_clusters)) > tolerance:
+                scope_total = float(scope.get(scope_key) or 0)
+                cluster_total = math.fsum(float(row.get(cluster_key) or 0) for row in source_clusters)
+                # Values displayed to one decimal place can differ by exactly
+                # 0.1, represented as 0.10000000000000142 in binary floats.
+                # Keep integer counts exact and allow only numerical noise at
+                # the existing RAM/storage tolerance boundary.
+                numeric_tolerance = tolerance + 1e-9 if tolerance else 0.0
+                if not math.isclose(scope_total, cluster_total, rel_tol=0.0, abs_tol=numeric_tolerance):
                     blocking.append("The selected assessment scope does not reconcile with its source-cluster totals.")
                     break
         if not clusters or int(sizing.get("target_cluster_count") or 0) != len(clusters):
@@ -498,7 +512,10 @@ def readiness(snapshot: dict[str, Any] | None, configuration: dict[str, Any], *,
         blocking.append("Save the Draft SDD configuration before generating the document.")
         errors_by_step.setdefault("review-generate", []).append(blocking[-1])
     if generator_errors:
-        blocking.append("The Draft SDD data did not pass document validation.")
+        if "The document generation runtime is unavailable." in generator_errors:
+            blocking.append("The document generation runtime is unavailable. Start the application with its .venv environment and install requirements.txt.")
+        else:
+            blocking.append("The Draft SDD data did not pass document validation. " + str(generator_errors[0]))
         errors_by_step.setdefault("review-generate", []).append(blocking[-1])
     step_complete = {section: not errors_by_step.get(section) for section in WIZARD_SECTIONS[:-1]}
     step_complete["review-generate"] = not blocking

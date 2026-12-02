@@ -65,10 +65,24 @@ class SourceClusterSizingTests(unittest.TestCase):
         self.assertTrue(any("only one" in error for error in errors))
         self.assertTrue(any("every selected" in error for error in errors))
 
-    def test_multi_cluster_form_rejects_a_seventh_cluster(self):
+    def test_multi_cluster_form_accepts_fifteen_and_preserves_last_cluster(self):
+        for prefix in ("ocvs", "hybrid_ocvs"):
+            items = [(f"{prefix}_topology", "multi")]
+            sources = [f"Source {index}" for index in range(15)]
+            for index, source in enumerate(sources):
+                items.extend([(f"{prefix}_target_enabled_{index}", "1"),
+                              (f"{prefix}_target_name_{index}", f"Target {index}"),
+                              (f"{prefix}_target_sources_{index}", source)])
+            _, clusters, errors = app.parse_ocvs_target_cluster_form(MultiDict(items), prefix, sources)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(clusters), 15)
+            self.assertEqual(clusters[-1]["source_clusters"], ["Source 14"])
+            self.assertEqual(sum(row["is_management"] for row in clusters), 1)
+
+    def test_multi_cluster_form_rejects_a_sixteenth_cluster(self):
         items = [("ocvs_topology", "multi")]
         available = []
-        for index in range(7):
+        for index in range(16):
             source = f"Cluster {index + 1}"
             available.append(source)
             items.extend(
@@ -81,8 +95,8 @@ class SourceClusterSizingTests(unittest.TestCase):
         _topology, clusters, errors = app.parse_ocvs_target_cluster_form(
             MultiDict(items), "ocvs", available
         )
-        self.assertEqual(len(clusters), 6)
-        self.assertTrue(any("at most six" in error for error in errors))
+        self.assertEqual(len(clusters), 15)
+        self.assertTrue(any("at most 15" in error for error in errors))
 
     def test_multi_cluster_summary_uses_cluster_scopes_and_minimum_hosts(self):
         rows = [
@@ -285,6 +299,38 @@ class SourceClusterSizingTests(unittest.TestCase):
         self.assertIn("Target OCVS Cluster Distribution", multi_text)
         self.assertIn("Cluster A", multi_text)
         self.assertIn("Applications", multi_text)
+
+    def test_fifteen_cluster_presentation_has_three_pages_without_omissions(self):
+        from lxml import etree
+        clusters = [{"name": f"Target-{i:02d}", "source_clusters": [f"Source-{i:02d}"],
+                     "vm_count": 1, "selected": {"shape": "BM.Standard.E4.128", "host_count": 3,
+                     "pricing_available": False}, "totals": {"storage_gb": 100},
+                     "storage_architecture": "OCI Block Volume (Block Storage)"} for i in range(15)]
+        analysis = {"workload_summary": {"vm_count": 15}, "sizing_scope_mode": "source_cluster",
+                    "source_cluster_summaries": [{"name": f"Source-{i:02d}", "selected_vm_count": 1} for i in range(15)],
+                    "ocvs_multi_cluster": {"topology": "multi", "cluster_count": 15,
+                        "total_hosts": 45, "clusters": clusters}}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "fifteen.pptx"
+            app.build_customer_presentation_pptx(
+                template_path=ROOT / "presentation_templates/Oracle Cloud VMware Solution.pptx",
+                output_path=output, customer_name="Test", business_scenario={"id": "ocvs"},
+                analysis=analysis, ocvs_price={"selected": {}}, generated_at="2026-12-02")
+            with zipfile.ZipFile(output) as archive:
+                slides = [archive.read(n).decode() for n in archive.namelist()
+                          if __import__('re').fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+                for name in archive.namelist():
+                    if name.endswith((".xml", ".rels")):
+                        etree.fromstring(archive.read(name))
+                text = "\n".join(slides)
+                for i in range(15):
+                    self.assertIn(f"Source-{i:02d}", text)
+                    self.assertIn(f"Target-{i:02d}", text)
+                pricing = [slide for slide in slides if "OCVS Pricing Detail by Target Cluster" in slide]
+                self.assertEqual(len(pricing), 3)
+                for index, slide in enumerate(pricing):
+                    self.assertIn("PAGE SUBTOTAL", slide)
+                self.assertIn("(3/3)", text)
 
     def test_migration_plan_contract_contains_neutral_planning_fields(self):
         rows = [

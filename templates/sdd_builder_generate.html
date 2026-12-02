@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Generate OCVS SDD{% endblock %}
+{% block stage_content %}
+<section class="builder builder--wide" aria-labelledby="builder-title">
+  <p class="builder__eyebrow">Official Oracle template</p>
+  <h1 id="builder-title">Create your OCVS document</h1>
+  <p class="builder__intro">Your assessment and saved project details are ready to reuse. Review them, add the Opportunity ID, and send them to SDD Builder TE.</p>
+  <div class="builder__card">
+    <h2>Assessment summary</h2>
+    <dl class="builder__summary">
+      <div><dt>Customer</dt><dd>{{ config.customer_document.customer_legal_name or snapshot.document.customer_name if snapshot else 'Not provided' }}</dd></div>
+      <div><dt>Project</dt><dd>{{ config.customer_document.project_name or 'Not provided' }}</dd></div>
+      <div><dt>Selected workload</dt><dd>{{ snapshot.scope.selected_vm_count if snapshot else 0 }} VMs</dd></div>
+      <div><dt>OCVS design</dt><dd>{{ snapshot.sizing.target_cluster_count if snapshot else 0 }} target cluster(s) · {{ snapshot.sizing.total_nodes if snapshot else 0 }} hosts</dd></div>
+      <div><dt>Template</dt><dd>{{ template.name if template else 'Connect to load the OCVS template' }}</dd></div>
+      <div><dt>OCI region</dt><dd>{{ config.network.oci_region or 'To be confirmed' }}</dd></div>
+    </dl>
+    {% if errors %}<div class="builder__notice" role="alert"><strong>Complete before sending</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+      {% if sdd_builder_status.state != 'connected' %}<a href="{{ url_for('sdd_builder.page', next=url_for('sdd_generation.preview')) }}">Connect with Oracle</a>{% endif %}
+    </div>{% endif %}
+    <form method="post" action="{{ url_for('sdd_generation.generate') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <input type="hidden" name="preview_hash" value="{{ preview_hash }}" />
+      <label class="builder__field" for="opportunity-id"><strong>Sales Cloud Opportunity ID</strong><input id="opportunity-id" name="opportunity_id" value="{{ opportunity_id }}" maxlength="128" required autocomplete="off" /><span>Use the Opportunity ID for this customer project.</span></label>
+      <label class="builder__field" for="sdd-additional"><strong>Additional project details <small>(optional)</small></strong><textarea id="sdd-additional" name="additional" rows="6">{{ additional }}</textarea><span>Add any requirements or context that are not already captured in the assessment.</span></label>
+      {% if gaps %}<details class="builder__details"><summary>Project details still to confirm ({{ gaps|length }})</summary><ul>{% for gap in gaps %}<li>{{ gap }}</li>{% endfor %}</ul><a href="{{ url_for('step4_sdd_configure') }}">Complete the SDD configuration</a></details><label class="builder__checkbox"><input type="checkbox" name="accept_partial" value="1" required /> Generate a draft using the available information; remaining details must be confirmed during review.</label>{% endif %}
+      <details class="builder__details"><summary>Review the saved information being sent</summary><pre class="builder__data">{{ answers }}</pre></details>
+      <p class="builder__note">This sends the selected assessment, saved project details and any additional text above to SDD Builder TE. Generation usually takes a few minutes.</p>
+      <div class="builder__actions"><button class="workspace-action workspace-action--primary" {% if errors %}disabled{% endif %}>Generate with SDD Builder TE</button><a class="workspace-action workspace-action--secondary" href="{{ url_for('step4', tab='price') }}">Return to results</a></div>
+    </form>
+  </div>
+  {% if job_ids %}<div class="builder__card"><h2>Previous generations</h2><ul>{% for job_id in job_ids|reverse %}<li><a href="{{ url_for('sdd_generation.job_page', job_id=job_id) }}">Generation {{ job_id[:8] }}</a></li>{% endfor %}</ul></div>{% endif %}
+</section>
+{% endblock %}

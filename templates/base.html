@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="application-version" content="{{ app_version }}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}VMware to OCI Migration Assessment{% endblock %}</title>
   {% include "_redwood_theme.html" %}
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sdd-builder.css') }}" />
 </head>
 <body class="redwood-body workspace-body">
   <a class="skip-link" href="#main-workspace">Skip to main workspace</a>
@@ -15,6 +17,8 @@
     <div class="workspace-identity">
       <span class="workspace-oracle">ORACLE</span>
       <span class="workspace-product">VMware to OCI Migration Assessment</span>
+      <a class="workspace-version" href="{{ url_for('whats_new') }}" aria-label="Version {{ app_version }} — What's new">v{{ app_version }}</a>
+      <a class="builder-header-link" href="{{ url_for('sdd_builder.page', next=request.full_path) }}">SDD Builder TE</a>
     </div>
     <div class="workspace-assessment" aria-label="Current assessment">
       <span class="workspace-assessment__name" title="{{ workspace_assessment_name }}">
@@ -42,6 +46,7 @@
   <div class="workspace-shell">
     {% include "_stage_nav.html" %}
     <div class="workspace-workarea">
+      {% if not workspace_connection_page %}
       <div class="workspace-stage-heading">
         <span>Step {{ workspace_stage_number }} of {{ workspace_stage_count }}</span>
         <strong>{{ workspace_stage_name }}</strong>
@@ -50,6 +55,7 @@
       {% set readiness_panel_variant = "compact" if workspace_stage == 'results' else "" %}
       {% include "_readiness_panel.html" %}
 
+      {% endif %}
       {% set workspace_messages = get_flashed_messages(with_categories=true) %}
       <div id="workspace-status" role="status" aria-live="polite">
         {% for category, message in workspace_messages %}
@@ -70,6 +76,11 @@
         {% block stage_content %}{% endblock %}
       </main>
 
+      <div class="workspace-release-footer">
+        <span>v{{ app_version }} · Released {{ app_release_date }}</span>
+        <a href="{{ url_for('whats_new') }}">What's new</a>
+        {% if workspace_is_saved %}<span>Assessment calculation version: {{ 'v' ~ workspace_calculation_version if workspace_calculation_version else 'Not recorded' }}</span>{% endif %}
+      </div>
       {% if workspace_previous_url or workspace_continue_url %}
         <footer class="workspace-stage-actions" aria-label="Stage actions">
           {% if workspace_previous_url %}

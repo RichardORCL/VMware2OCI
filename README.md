@@ -295,3 +295,15 @@ Copyright (c) 2026 Oracle and/or its affiliates.
 
 Released under the Universal Permissive License v1.0 as shown at
 <https://oss.oracle.com/licenses/upl/>.
+
+## Release versioning
+
+The local application release is **v1.0.0**. `VERSION` is the single source of truth for the software version. Release dates and user-facing changes are maintained in `CHANGELOG.md` and shown on **What's new** (`/whats-new`). Pricing catalogue dates and SDD document revisions remain separate.
+
+For each release:
+1. Update `VERSION` using `MAJOR.MINOR.PATCH`: major workflow/calculation changes, new compatible features, or bug fixes.
+2. Add a dated entry at the top of `CHANGELOG.md` describing the final changes.
+3. Run the relevant tests and restart the local app before distributing that release.
+4. In the Git repository used for publication, commit the reviewed changes and create the matching tag (for example `v1.0.0`).
+
+New exports carry the version that generated them. Saved assessments retain creation and last-calculation versions; legacy versions are shown as **Not recorded** rather than inferred. Reading an old assessment does not relabel its original calculation. Portable JSON retains this provenance on export/import. Existing exports are not modified retroactively.

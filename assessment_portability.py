@@ -6,6 +6,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+from tool_version import VERSION_FIELDS
+
 from services.ocvs_sdd_adapter import normalize_sdd_configuration
 
 
@@ -300,8 +302,8 @@ def _clean_ocvs_policy(value: Any, field: str) -> dict[str, int | float]:
 
 
 def _clean_target_clusters(value: Any, field: str) -> list[dict[str, Any]]:
-    if not isinstance(value, list) or len(value) > 6:
-        raise PortableAssessmentError(f"{field} must contain at most six clusters.")
+    if not isinstance(value, list) or len(value) > 15:
+        raise PortableAssessmentError(f"{field} must contain at most 15 clusters.")
     cleaned: list[dict[str, Any]] = []
     for index, raw in enumerate(value):
         item = _require_mapping(raw, f"{field}[{index}]")
@@ -319,6 +321,9 @@ def _clean_target_clusters(value: Any, field: str) -> list[dict[str, Any]]:
 def _clean_app_state(value: Any) -> dict[str, Any]:
     state = _require_mapping(value, "assessment.app_state")
     cleaned: dict[str, Any] = {}
+    for key in VERSION_FIELDS:
+        cleaned[key] = _clean_text(state.get(key, ""), f"assessment.app_state.{key}")
+
     if "sdd_configuration" in state:
         sdd_configuration = normalize_sdd_configuration(
             _clean_bounded_json(
@@ -568,6 +573,10 @@ def _clean_snapshot_vm_settings(value: Any) -> dict[str, dict[str, Any]]:
 def _clean_step4_snapshot(value: Any) -> dict[str, Any]:
     snapshot = _require_mapping(value, "assessment.step4_snapshot")
     cleaned: dict[str, Any] = {}
+    for key in VERSION_FIELDS:
+        if key in snapshot:
+            cleaned[key] = _clean_text(snapshot[key], f"assessment.step4_snapshot.{key}")
+
     if "saved_at" in snapshot:
         cleaned["saved_at"] = _clean_timestamp(
             snapshot["saved_at"],
@@ -758,6 +767,7 @@ def _clean_assessment(value: Any) -> dict[str, Any]:
     _require_mapping(app_state, "assessment.app_state")
     _require_mapping(step4_snapshot, "assessment.step4_snapshot")
     return {
+        **{key: _clean_text(assessment.get(key, ""), f"assessment.{key}") for key in VERSION_FIELDS},
         "name": _clean_text(assessment.get("name", ""), "assessment.name").strip(),
         "notes": _clean_text(assessment.get("notes", ""), "assessment.notes"),
         "customer_name": _clean_text(
@@ -900,6 +910,10 @@ def _clean_source(value: Any) -> dict[str, Any]:
         return {}
     source = _require_mapping(value, "source")
     cleaned: dict[str, Any] = {}
+    for key in VERSION_FIELDS:
+        if key in source:
+            cleaned[key] = _clean_text(source[key], f"source.{key}")
+
     if "application_schema_version" in source:
         version = source.get("application_schema_version")
         if isinstance(version, bool) or not isinstance(version, int) or version < 0:

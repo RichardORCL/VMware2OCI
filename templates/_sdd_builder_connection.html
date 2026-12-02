@@ -1,0 +1,5 @@
+<aside class="sdd-builder-inline" aria-label="SDD Builder TE connection">
+  <strong>SDD Builder TE</strong>
+  <span>{{ 'Connected' if sdd_builder_status.state == 'connected' else 'Not connected' }}</span>
+  <a href="{{ url_for('sdd_builder.page', next=request.full_path) }}">{{ 'Manage connection' if sdd_builder_status.state == 'connected' else 'Connect with Oracle' }}</a>
+</aside>

@@ -72,6 +72,9 @@ class OCVSSDDGenerationTests(unittest.TestCase):
         self.assertIn("word/document.xml", names)
         self.assertNotEqual(self.before, report["generated_document_checksum"])
         Document(output)  # python-docx can open the result
+        with zipfile.ZipFile(output) as archive:
+            root = etree.fromstring(archive.read("word/document.xml"))
+            self.assertFalse(root.xpath(".//w:tr[not(w:trPr/w:cantSplit)]", namespaces=NS))
 
     def test_schema_and_checksums_are_recorded(self):
         output, report = self.make()
@@ -80,6 +83,28 @@ class OCVSSDDGenerationTests(unittest.TestCase):
         self.assertEqual(len(report["input_data_checksum"]), 64)
         self.assertEqual(json.loads(output.with_suffix(".validation.json").read_text())["generation_status"], "success")
         self.assertEqual(json.loads(SCHEMA.read_text())["title"], "OCVS SDD Draft Generation Input")
+
+    def test_fifteen_cluster_sdd_keeps_every_cluster_and_rejects_sixteen(self):
+        data = json.loads(MULTI.read_text())
+        seed = copy.deepcopy(data["target_clusters"][-1])
+        for index in range(len(data["target_clusters"]), 15):
+            cluster = copy.deepcopy(seed)
+            cluster["name"] = f"Workload target {index + 1}"
+            data["target_clusters"].append(cluster)
+        data["sizing"]["target_cluster_count"] = 15
+        for key in ("workload_nodes", "spare_nodes", "total_nodes"):
+            data["sizing"][key] = sum(c[key] for c in data["target_clusters"])
+        fixture = self.out_dir / "fifteen.json"
+        fixture.write_text(json.dumps(data))
+        output, report = self.make(fixture)
+        _, _, text = package_data(output)
+        self.assertEqual(report["repeated_row_counts"]["target_ocvs_cluster_rows"], 15)
+        self.assertIn("Workload target 15", text)
+        data["target_clusters"].append({**seed, "name": "Workload target 16"})
+        data["sizing"]["target_cluster_count"] = 16
+        fixture.write_text(json.dumps(data))
+        with self.assertRaisesRegex(GenerationError, "between one and 15"):
+            self.make(fixture)
 
     def test_missing_mandatory_data_blocks_generation(self):
         fixture = self.fixture_variant(lambda d: d["document"].pop("customer_name"))

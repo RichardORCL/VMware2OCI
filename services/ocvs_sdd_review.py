@@ -109,10 +109,14 @@ def review_content_hash(snapshot: dict[str, Any], configuration: dict[str, Any])
     config.pop("delivery_governance", None)
     for key in ("validation_results", "last_saved_at", "status"):
         config.pop(key, None)
+    if not config.get("sdd_builder_additional"):
+        config.pop("sdd_builder_additional", None)
     customer = config.get("customer_document")
     if isinstance(customer, dict):
         customer.pop("version", None)
         customer.pop("version_comment", None)
+        if not customer.get("opportunity_id"):
+            customer.pop("opportunity_id", None)
     wizard = config.get("wizard")
     if isinstance(wizard, dict):
         config["wizard"] = {"completed_steps": sorted(wizard.get("completed_steps") or [])}
