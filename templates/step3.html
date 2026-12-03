@@ -43,11 +43,11 @@
           <p>Choose whether the selected VMs form one consolidated workload or retain their source-cluster grouping.</p>
         </div>
         <div class="inventory-scope-mode__choices">
-          <label>
+          <label class="inventory-scope-choice">
             <input type="radio" name="sizing_scope_mode" value="consolidated" {% if sizing_scope_mode != 'source_cluster' %}checked{% endif %} data-sizing-scope-mode />
             <span><strong>Consolidated environment</strong><small>Size the selected VMs as one workload.</small></span>
           </label>
-          <label>
+          <label class="inventory-scope-choice">
             <input type="radio" name="sizing_scope_mode" value="source_cluster" {% if sizing_scope_mode == 'source_cluster' %}checked{% endif %} data-sizing-scope-mode />
             <span><strong>Size by source cluster</strong><small>Preserve selected VMware cluster groups for planning and sizing.</small></span>
           </label>
@@ -62,12 +62,14 @@
                 data-source-cluster-select="{{ cluster.name }}"
                 {% if cluster.name in selected_source_clusters or (not selected_source_clusters and cluster.selected_vm_count > 0) %}checked{% endif %}
               />
-              <span class="source-cluster-card__name">{{ cluster.name }}</span>
-              <span>{{ cluster.vm_count }} VM(s)</span>
-              <span>{{ "{:,}".format(cluster.vcpus) }} vCPU</span>
-              <span>{{ "{:,}".format(cluster.memory_gb) }} GB RAM</span>
-              <span>{{ cluster.storage_tb }} TB storage</span>
-              <small>{{ cluster.selected_vm_count }} currently included</small>
+              <span class="source-cluster-card__body">
+                <span class="source-cluster-card__name">{{ cluster.name }}</span>
+                <span class="source-cluster-card__metrics">
+                  <span>{{ cluster.vm_count }} VM(s) · {{ "{:,}".format(cluster.vcpus) }} vCPU</span>
+                  <span>{{ "{:,}".format(cluster.memory_gb) }} GB RAM · {{ cluster.storage_tb }} TB storage</span>
+                  <small>{{ cluster.selected_vm_count }} currently included</small>
+                </span>
+              </span>
             </label>
           {% endfor %}
         </div>

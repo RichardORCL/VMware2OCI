@@ -48,3 +48,14 @@ rvtools/*
 app2.py
 templates/scenario.html
 templates/step5.html
+
+# Keep local working data and separate Confluence distribution out of this PR.
+/outputs/
+/output/
+/artifacts/
+/test_outputs/
+/tests/output/
+/tests/outputs/
+/confluence/
+/sharepoint/
+/VMware2OCI-*/

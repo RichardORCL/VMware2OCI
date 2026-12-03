@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}What's new · v{{ app_version }}{% endblock %}
+{% block stage_content %}
+<section class="release-history" aria-labelledby="release-history-title">
+  <h1 id="release-history-title">What's new</h1>
+  <p>Current tool version: <strong>v{{ app_version }}</strong>. Pricing update dates are tracked separately.</p>
+  {% for release in releases %}
+  <article class="release-history__entry">
+    <h2>v{{ release.version }} <small>· {{ release.date }}</small></h2>
+    <ul>{% for change in release.changes %}<li>{{ change }}</li>{% endfor %}</ul>
+  </article>
+  {% endfor %}
+  <a class="workspace-action workspace-action--secondary" href="{{ url_for('index') }}">Return to assessment</a>
+</section>
+{% endblock %}

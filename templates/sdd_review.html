@@ -38,7 +38,7 @@
 
   <footer class="sdd-wizard__actions">
     <a class="sdd-button sdd-button--secondary" href="{{ url_for('step4_sdd_configure_section', section='review-generate') }}">Return to SDD Configuration</a>
-    <form method="post" action="{{ url_for('step4_sdd') }}"><button class="sdd-button sdd-button--secondary" name="action" value="generate_sdd" {% if not sdd_readiness.ready %}disabled{% endif %}>Download Draft DOCX</button></form>
+    <a class="sdd-button sdd-button--secondary" href="{{ url_for('sdd_generation.preview') }}">Open SDD Builder TE documents</a>
     {% if sdd_review.status in ['draft','changes_requested'] %}<form method="post"><input type="hidden" name="action" value="submit_review"/><label class="sdd-actor">Submitted by<input name="actor" required/></label><button class="sdd-button" {% if not sdd_review.can_submit %}disabled{% endif %}>{{ 'Resubmit for Review' if sdd_review.status == 'changes_requested' else 'Submit for Technical Review' }}</button></form>{% endif %}
     {% if sdd_review.status == 'in_review' %}<form method="post"><input type="hidden" name="action" value="request_changes"/><input name="actor" placeholder="Requested by" required/><input name="workflow_comment" placeholder="Reason" required/><button class="sdd-button sdd-button--secondary">Request Changes</button></form>{% endif %}
     {% if sdd_review.status == 'approved' %}<form method="post"><input type="hidden" name="action" value="finalize"/><label class="sdd-actor">Finalized by<input name="actor" required/></label><button class="sdd-button" {% if not sdd_review.can_finalize %}disabled{% endif %}>Finalize SDD</button></form>{% endif %}

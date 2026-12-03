@@ -22,6 +22,10 @@ from typing import Any
 
 from lxml import etree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tool_version import APP_VERSION
+from services.export_versioning import stamp_office_bytes
+
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W15_NS = "http://schemas.microsoft.com/office/word/2012/wordml"
@@ -145,8 +149,8 @@ def validate_input(data: dict[str, Any]) -> list[str]:
     if topology not in {"single", "multi"}:
         errors.append("sizing.topology must be 'single' or 'multi'")
     clusters = data.get("target_clusters") or []
-    if not 1 <= len(clusters) <= 6:
-        errors.append("target_clusters must contain between one and six clusters")
+    if not 1 <= len(clusters) <= 15:
+        errors.append("target_clusters must contain between one and 15 clusters")
     if sizing.get("target_cluster_count") != len(clusters):
         errors.append("sizing.target_cluster_count must equal the number of target_clusters")
     if topology == "single" and len(clusters) != 1:
@@ -493,6 +497,14 @@ def generate(template: Path, data_path: Path, output: Path, schema_path: Path | 
             except etree.XMLSyntaxError:
                 continue
             done, counts = populate_xml(root, scalars, repeats, sections)
+            # Keep each cluster's details together across Word page breaks.
+            for row in root.xpath('.//w:tr', namespaces=NS):
+                properties = row.find(f"{W}trPr")
+                if properties is None:
+                    properties = etree.Element(f"{W}trPr")
+                    row.insert(0, properties)
+                if properties.find(f"{W}cantSplit") is None:
+                    etree.SubElement(properties, f"{W}cantSplit")
             populated.extend(done)
             repeated_counts.update(counts)
             xml_path.write_bytes(etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True))
@@ -502,10 +514,13 @@ def generate(template: Path, data_path: Path, output: Path, schema_path: Path | 
             for path in sorted(expanded.rglob("*")):
                 if path.is_file() and path != temp_output:
                     archive.write(path, path.relative_to(expanded))
-        shutil.copy2(temp_output, output)
+        output.write_bytes(stamp_office_bytes(
+            temp_output.read_bytes(), "docx", data.get("document", {}).get("calculation_tool_version", "")
+        ))
 
     omitted = sorted(k for k, value in scalars.items() if value in {"Not provided", "Not applicable", "Not available"})
     report = {
+        "tool_version": APP_VERSION,
         "generation_status": "success", "source_template": str(template), "output_document": str(output),
         "source_template_checksum": template_hash, "generated_document_checksum": sha256(output),
         "input_data_checksum": json_sha256(data), "schema": str(schema_path) if schema_path else None,

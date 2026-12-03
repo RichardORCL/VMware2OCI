@@ -37,14 +37,15 @@
         <p class="native-section-label">Target topology</p>
         <h3 id="ocvs-topology-title">OCVS SDDC cluster layout</h3>
       </div>
-      <span>Up to six target clusters</span>
+      <span>Up to 15 clusters per SDDC · 1 management + 14 workload</span>
     </div>
     <div class="topology-mode-options">
       <label><input type="radio" name="ocvs_topology" value="single" form="step4-form" {% if ocvs_topology != 'multi' %}checked{% endif %}> Single-cluster SDDC</label>
       <label><input type="radio" name="ocvs_topology" value="multi" form="step4-form" {% if ocvs_topology == 'multi' %}checked{% endif %}> Multi-cluster SDDC</label>
     </div>
     <div class="target-cluster-editor" data-topology-fields {% if ocvs_topology != 'multi' %}hidden{% endif %}>
-      {% for index in range(6) %}
+      <p class="target-source-hint">Each source cluster belongs to one enabled target. Already assigned sources are hidden from the other targets.</p>
+      {% for index in range(ocvs_max_target_clusters) %}
         {% set target = ocvs_target_clusters[index] if index < ocvs_target_clusters|length else none %}
         <fieldset class="target-cluster-card">
           <legend>

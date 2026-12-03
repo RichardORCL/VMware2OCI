@@ -972,6 +972,9 @@ class PortableAssessmentTests(unittest.TestCase):
         )
         self.assertEqual(
             {
+                "tool_version",
+                "created_with_tool_version",
+                "last_calculated_tool_version",
                 "selected_vm_names",
                 "step4_hybrid_placements",
                 "step4_iaas_discount_pct",
@@ -1062,8 +1065,7 @@ class PortableAssessmentRouteTests(unittest.TestCase):
                     "assessment_name": "Alpha migration",
                     "assessment_notes": "Notes",
                     "excel_export_label": "Export Draft",
-                },
-                scenario_ui=app_module.business_scenario_ui(),
+                }
             )
         self.assertIn('action="/assessment/import"', export_center)
 
@@ -2436,8 +2438,7 @@ class PortableAssessmentRouteTests(unittest.TestCase):
                     "assessment_name": "Alpha migration",
                     "assessment_notes": "Notes",
                     "excel_export_label": "Export Draft",
-                },
-                scenario_ui=app_module.business_scenario_ui(),
+                }
             )
         self.assertIn('value="export_assessment"', html)
         self.assertIn('name="assessment_file"', html)

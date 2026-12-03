@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}SDD Builder TE connection{% endblock %}
+{% block stage_content %}
+<section class="builder" aria-labelledby="builder-title" data-builder-state="{{ connection.state }}" data-status-url="{{ url_for('sdd_builder.status') }}" data-return-url="{{ return_to }}">
+  <p class="builder__eyebrow">Solution Definition Document</p>
+  <h1 id="builder-title">SDD Builder TE</h1>
+  <p class="builder__intro">Connect your Oracle account to access the official SDD templates. Your assessment stays in VMware2OCI.</p>
+  <div class="builder__card">
+    {% if connection.state == 'connected' %}
+      <span class="builder__badge builder__badge--connected">Connected</span>
+      <h2>Your connection is ready</h2>
+      <p>The catalogue contains <strong>{{ connection.template_count }} templates</strong>.</p>
+      {% if connection.ocvs_template %}<div class="builder__template"><span>OCVS template</span><strong>{{ connection.ocvs_template.name }}</strong></div>{% endif %}
+      <p class="builder__note">Your connection is available while this application is running.</p>
+      <div class="builder__actions">
+        <a class="workspace-action workspace-action--primary" href="{{ return_to }}">Return to assessment</a>
+        <form method="post" action="{{ url_for('sdd_builder.check') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}" /><input type="hidden" name="next" value="{{ return_to }}" /><button class="workspace-action workspace-action--secondary">Check connection</button></form>
+        <form method="post" action="{{ url_for('sdd_builder.disconnect') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}" /><input type="hidden" name="next" value="{{ return_to }}" /><button class="workspace-action workspace-action--secondary">Disconnect</button></form>
+      </div>
+    {% else %}
+      <span class="builder__badge">{{ 'Waiting for connection' if connection.state == 'waiting' else 'Reconnect required' if connection.state in ('expired','error') else 'Not connected' }}</span>
+      <h2>{{ 'Complete the connection in your browser' if connection.state == 'waiting' else 'Connect with Oracle' }}</h2>
+      {% if connection.message %}<p role="alert">{{ connection.message }}</p>{% endif %}
+      {% if connection.state == 'waiting' %}<p role="status">After you finish signing in, this page will return to your assessment automatically.</p>{% else %}<p>Sign in using your usual browser so Oracle can use your enterprise certificate.</p>{% endif %}
+      <form method="post" action="{{ url_for('sdd_builder.connect') }}" class="builder__connect">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <input type="hidden" name="next" value="{{ return_to }}" />
+        <label for="sdd-browser">Browser</label>
+        <select name="browser" id="sdd-browser"><option value="firefox">Firefox</option><option value="default">Default browser</option><option value="safari">Safari (macOS)</option><option value="chrome">Chrome</option></select>
+        <button class="workspace-action workspace-action--primary">{{ 'Restart connection' if connection.state == 'waiting' else 'Connect to SDD Builder TE' }}</button>
+      </form>
+      <p class="builder__note">Oracle will ask you to approve access to SDD Builder TE. Connecting does not send assessment data or generate a document.</p>
+      <a class="builder__back" href="{{ return_to }}">Return to assessment</a>
+    {% endif %}
+  </div>
+</section>
+<script src="{{ url_for('static', filename='js/sdd-builder.js') }}" defer></script>
+{% endblock %}

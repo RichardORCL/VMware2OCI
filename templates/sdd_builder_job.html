@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Your OCVS document{% endblock %}
+{% block stage_content %}
+<section class="builder" data-generation-state="{{ job.state }}" data-status-url="{{ url_for('sdd_generation.job_status', job_id=job.id) }}" aria-labelledby="builder-title">
+  <p class="builder__eyebrow">SDD Builder TE</p>
+  <h1 id="builder-title">Your OCVS document</h1>
+  <div class="builder__card">
+    <span class="builder__badge {{ 'builder__badge--connected' if job.state == 'completed' else '' }}">{{ {'queued':'Preparing request','starting':'Generating','checking':'Checking progress','processing':'In progress','completed':'Ready','download_pending':'Download pending','uncertain':'Confirmation needed','failed':'Generation failed','needs_attention':'More information required'}.get(job.state, job.state) }}</span>
+    <h2>{{ 'Your Word document is ready' if job.state == 'completed' else 'Your request is being prepared' if job.state in ['queued','starting','checking'] else 'Generation status' }}</h2>
+    <p role="status">{{ job.message or 'You can keep using VMware2OCI while SDD Builder TE prepares the document.' }}</p>
+    <div class="builder__template"><span>Template</span><strong>{{ job.template_name }}</strong></div>
+    {% if job.state == 'completed' and job.review_items %}
+    <div class="builder__notice" role="note">
+      <strong>Review before customer delivery</strong>
+      <p>The document has been generated. These checks remain open; this is not a customer-ready approval.</p>
+      <ul>{% for item in job.review_items %}<li>{{ item }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <div class="builder__actions">
+      {% if job.state == 'completed' %}<a class="workspace-action workspace-action--primary" href="{{ url_for('sdd_generation.word', job_id=job.id) }}">Download Word</a><a class="workspace-action workspace-action--secondary" href="{{ url_for('step4_sdd_review') }}">Open technical review</a>{% endif %}
+      {% if job.state in ['processing','download_pending'] %}<form method="post" action="{{ url_for('sdd_generation.job_check', job_id=job.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}" /><button class="workspace-action workspace-action--primary">{{ 'Retry download' if job.state == 'download_pending' else 'Check progress' }}</button></form>{% endif %}
+      <a class="workspace-action workspace-action--secondary" href="{{ url_for('sdd_generation.preview') }}">Return to SDD preparation</a>
+      <a class="workspace-action workspace-action--secondary" href="{{ url_for('step4', tab='price') }}">Return to assessment</a>
+    </div>
+    {% if job.state == 'completed' %}<p class="builder__note">Service download links expire after 72 hours. This copy has been saved locally with the generation.</p>{% endif %}
+    <p><a href="{{ template_url }}" target="_blank" rel="noopener noreferrer">Original OraHub template and additional resources</a></p>
+  </div>
+  <aside class="builder__disclaimer"><p><strong>AI Output Disclaimer:</strong> You must review and verify all AI output to ensure it is accurate and appropriate, and make corrections as necessary wherever technically feasible.</p><p><a href="https://oracle.sharepoint.com/sites/lbdr/Shared%20Documents/AI%20Legal%20(LBDR)/AI%20Legal%20Policies%20(LBDR)/AI%20AUP_10.30.25%20FINAL.pdf" target="_blank" rel="noopener noreferrer">AI Acceptable Use Policy</a></p></aside>
+</section>
+<script src="{{ url_for('static', filename='js/sdd-builder-generation.js') }}" defer></script>
+{% endblock %}

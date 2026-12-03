@@ -120,9 +120,18 @@
 
 .source-cluster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 10px;
 }
+
+.source-cluster-grid[hidden] { display: none !important; }
+.source-cluster-card { min-width: 0; }
+.source-cluster-card > input { flex: 0 0 auto; }
+.inventory-scope-choice strong,
+.inventory-scope-choice small,
+.source-cluster-card__metrics > span,
+.source-cluster-card__metrics > small { display: block; }
+.inventory-scope-choice small { margin-top: 4px; }
 
 .source-cluster-card__body {
   min-width: 0;
@@ -133,6 +142,7 @@
   margin-bottom: 5px;
   color: var(--workspace-primary-hover);
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
 .source-cluster-card__metrics {
